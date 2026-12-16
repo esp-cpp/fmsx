@@ -160,6 +160,7 @@ int ProcessEvents(int Wait)
     static bool last_x = false;
     if (state.x && !last_x) {
         unlock = !unlock;
+        BoxEmu::get().unlocked(unlock); // (the board stops pacing the game while unlocked)
     }
     last_x = state.x;
 
@@ -528,6 +529,7 @@ void init_msx(const std::string& rom_filename, uint8_t *romdata, size_t rom_data
 
   // reset unlock
   unlock = false;
+  BoxEmu::get().unlocked(false);
 
   // now init the state
   displayBuffer[0] = (uint16_t*)BoxEmu::get().frame_buffer0();
