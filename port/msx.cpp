@@ -29,6 +29,7 @@ static uint16_t* audio_buffers[2];
 static uint8_t currentAudioBuffer = 0;
 static uint16_t* audio_buffer = nullptr;
 static std::atomic<bool> frame_complete = false;
+static bool late = false; // the last frame took longer than it is shown
 
 static bool unlock = false;
 
@@ -376,9 +377,8 @@ void Keyboard(void)
 {
     // fMSX calls Keyboard() once per emulated frame (at line 192), drawn or
     // not, so this is what ends a frame for run_msx_rom(): its 60 Hz cap and
-    // the frame time / fps are per MSX frame. The drawn frames (RefreshScreen,
-    // every other one with -skip 50) would let the game run at twice its
-    // speed whenever audio doesn't pace it (muted).
+    // the frame time / fps are per MSX frame. The drawn frames (RefreshScreen)
+    // would let the game run faster whenever audio doesn't pace it (muted).
     frame_complete = true;
 
     // Keyboard() is a convenient place to do our vsync stuff :)
@@ -580,6 +580,14 @@ void init_msx(const std::string& rom_filename, uint8_t *romdata, size_t rom_data
 void IRAM_ATTR run_msx_rom() {
   auto start = esp_timer_get_time();
 
+  // (from line 192 of a frame to that of the next)
+  // Whether the next one is drawn: if the buffer it would go to is not on its
+  // way to the display any more (this frame's, if it is drawn, is pushed before
+  // the next one begins), but no two in a row while the game is late
+  static bool drawn = false;
+  drawn = !BoxEmu::get().frame_in_use(displayBuffer[drawn ? !currentBuffer : currentBuffer]) && !(late && drawn);
+  UPeriod = drawn ? 100 : 0; // (% of the frames)
+
   while (!frame_complete) {
       RunZ80(CPU);
   }
@@ -590,6 +598,7 @@ void IRAM_ATTR run_msx_rom() {
   update_frame_time(elapsed);
 
   static constexpr uint64_t max_frame_time = 1000000 / 60;
+  late = elapsed > max_frame_time;
   if (!unlock && elapsed < max_frame_time) {
       using namespace std::chrono_literals;
     auto sleep_time = (max_frame_time - elapsed) / 1e3;
