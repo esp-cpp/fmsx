@@ -58,7 +58,11 @@ public:
     return {reinterpret_cast<const uint16_t *>(buffer.data()), kWidth, kHeight, kWidth};
   }
 
-  void paused(bool) noexcept override {}
+  void paused(bool on) noexcept override {
+    if (on) {
+      pause_msx();
+    }
+  }
 
   void stop() noexcept override {
     if (started_) {
