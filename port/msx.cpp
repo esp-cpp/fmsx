@@ -30,6 +30,7 @@ static uint8_t currentAudioBuffer = 0;
 static uint16_t* audio_buffer = nullptr;
 static std::atomic<bool> frame_complete = false;
 static bool late = false; // the last frame took longer than it is shown
+static bool was_paused = false; // since the frame that is drawn has begun
 
 static bool unlock = false;
 
@@ -346,6 +347,11 @@ void SetColor(byte N, byte R, byte G, byte B)
 
 static inline void SubmitFrame(void)
 {
+    if (was_paused) {
+        // (begun before the pause menu, which may have used the buffer)
+        was_paused = false;
+        return;
+    }
     static auto& box = BoxEmu::get();
     box.push_frame(framebuffer);
     shown_frame = framebuffer;
@@ -554,7 +560,6 @@ void init_msx(const std::string& rom_filename, uint8_t *romdata, size_t rom_data
       "fmsx",
       "-ram", "2",
       "-vram", "2",
-      "-skip", "50",
       "-home", BiosFolder,
       "-joy", "1",
       NULL, NULL, NULL,
@@ -583,9 +588,15 @@ void IRAM_ATTR run_msx_rom() {
   // (from line 192 of a frame to that of the next)
   // Whether the next one is drawn: if the buffer it would go to is not on its
   // way to the display any more (this frame's, if it is drawn, is pushed before
-  // the next one begins), but no two in a row while the game is late
+  // the next one begins), but no two in a row while the game is late, and with
+  // the frame limit off no more than 60 a second
   static bool drawn = false;
-  drawn = !BoxEmu::get().frame_in_use(displayBuffer[drawn ? !currentBuffer : currentBuffer]) && !(late && drawn);
+  static int64_t drawn_at = 0;
+  drawn = !BoxEmu::get().frame_in_use(displayBuffer[drawn ? !currentBuffer : currentBuffer]) && !(late && drawn) &&
+          !(unlock && start - drawn_at < 1000000 / 60);
+  if (drawn) {
+    drawn_at = start;
+  }
   UPeriod = drawn ? 100 : 0; // (% of the frames)
 
   while (!frame_complete) {
@@ -611,6 +622,8 @@ void load_msx(std::string_view save_path) {
     free(PendingLoadSTA);
   PendingLoadSTA = strdup(save_path.data());
 }
+
+void pause_msx() { was_paused = true; }
 
 void save_msx(std::string_view save_path) {
   SaveSTA((char *)save_path.data());
